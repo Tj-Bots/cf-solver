@@ -2,7 +2,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 async function browse(data: any, page: any): Promise<any> {
     if (!data.url) throw new Error("Missing url");
-    const timeout = (global as any).timeOut || 60000;
+    const timeout = Math.min(Number(data.timeout) || (global as any).timeOut || 60000, 180000);
     const nav: any[] = [];
 
     page.removeAllListeners("request");
@@ -43,12 +43,18 @@ async function browse(data: any, page: any): Promise<any> {
     out.final_url = page.url();
     out.title = await page.title().catch(() => "");
     if (data.html) out.html = (await page.content().catch(() => "")).slice(0, Number(data.html));
+    out.user_agent = await page.evaluate("navigator.userAgent").catch(() => "");
+    const full = data.fullCookies === true || data.fullCookies === "true";
+    const shape = (c: any) => full
+        ? { name: c.name, value: String(c.value), domain: c.domain, path: c.path, expires: c.expires, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite }
+        : { name: c.name, value: String(c.value).slice(0, 80), domain: c.domain };
     try {
-        const cl = await page.target().createCDPSession();
+        const cl = await page.createCDPSession();
         const r = await cl.send("Network.getAllCookies");
-        out.cookies = r.cookies.map((c: any) => ({ name: c.name, value: String(c.value).slice(0, 80), domain: c.domain }));
+        out.cookies = r.cookies.map(shape);
+        await cl.detach().catch(() => { });
     } catch (_) {
-        out.cookies = (await page.cookies()).map((c: any) => ({ name: c.name, value: String(c.value).slice(0, 80), domain: c.domain }));
+        out.cookies = (await page.cookies()).map(shape);
     }
     return out;
 }

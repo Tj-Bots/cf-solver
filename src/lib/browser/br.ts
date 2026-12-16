@@ -86,18 +86,23 @@ async function pageController({ browser, page, proxy, turnstile, xvfbsession, pi
         solveStatus = false;
     });
 
-    browser.on('disconnected', async () => {
+    const onDisconnected = async () => {
         solveStatus = false;
         if (killProcess === true) {
             if (xvfbsession) try { xvfbsession.stopSync() } catch { }
             if (chrome) try { chrome.kill() } catch { }
             if (pid) try { kill(pid, 'SIGKILL', () => { }) } catch { }
         }
-    });
+    };
+    browser.on('disconnected', onDisconnected);
+    if (killProcess !== true) {
+        page.on('close', () => { try { browser.off('disconnected', onDisconnected) } catch { } });
+    }
 
     async function turnstileSolver() {
-        while (solveStatus) {
-            await checkTurnstile({ page }).catch(() => { });
+        while (solveStatus && !page.isClosed() && browser.isConnected()) {
+            const current = page.url();
+            if (current.startsWith('http')) await checkTurnstile({ page }).catch(() => { });
             await new Promise(r => setTimeout(r, 1000));
         }
     }
@@ -160,6 +165,7 @@ export interface Options {
 export interface ConnectResult {
     browser: Browser;
     page: PageWithCursor;
+    killAll: () => void;
 }
 
 const PERF_FLAGS = [
@@ -307,8 +313,15 @@ export async function connect({
         }
     });
 
+    const killAll = () => {
+        if (xvfbsession) try { xvfbsession.stopSync() } catch { }
+        if (chrome) try { chrome.kill() } catch { }
+        if (chrome && chrome.pid) try { kill(chrome.pid, 'SIGKILL', () => { }) } catch { }
+    };
+
     return {
         browser,
         page,
+        killAll,
     };
 }

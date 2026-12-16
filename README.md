@@ -14,8 +14,12 @@ Docker:
 
 ```bash
 docker build -t cf-solver .
-docker run -d --name cf-solver --restart unless-stopped -p 8742:8742 --tmpfs /tmp:rw,exec,size=1g cf-solver
+docker run -d --name cf-solver --restart unless-stopped -p 8742:8742 \
+  --cpus 2 --memory 2g --shm-size 1g \
+  --tmpfs /tmp:rw,exec,size=1g cf-solver
 ```
+
+`--cpus` and `--memory` cap what the container can use, so a runaway browser can never starve the rest of the machine. `--shm-size 1g` stops Chromium from crashing on heavy pages. As a rule of thumb give about 300 MB of memory per concurrent page and set `BROWSER_LIMIT` to match.
 
 Local (needs Bun and Chromium):
 
@@ -24,21 +28,38 @@ bun install
 bun start
 ```
 
-Health check: `GET /` returns `{"status":"running", ...}`.
+`GET /` returns the version and the available modes.
+
+`GET /health` returns `200` when the browser is up and `503` when it is not. It also reports queue length, ready pages, served requests and memory use. Add `?deep=1` to actively probe the browser. The Docker image has a built-in `HEALTHCHECK` that uses it.
+
+The server watches its own browser. If Chromium crashes it is relaunched on the next request, and if it hangs the watchdog restarts it. It is also recycled every `RECYCLE_AFTER` requests to keep memory flat.
 
 ### Environment variables
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `8742` | Server port |
-| `AUTH_TOKEN` | none | If set, every request must send the same value as `authToken` in the body |
-| `BROWSER_LIMIT` | `20` | Max concurrent pages |
-| `TIMEOUT` | `60000` | Solve timeout in ms |
-| `PAGE_POOL_SIZE` | `3` | Pages kept warm |
+| `AUTH_TOKEN` | none | If set, every request to `/cloudflare` and `/v1` must send it as `authToken` in the body, as `X-Auth-Token`, or as `Authorization: Bearer ...` |
+| `BROWSER_LIMIT` | `8` | Max concurrent pages |
+| `MAX_QUEUE` | `100` | Requests allowed to wait for a free slot |
+| `QUEUE_TIMEOUT` | `30000` | Max wait in the queue in ms before `429` |
+| `TIMEOUT` | `60000` | Default solve timeout in ms |
+| `PAGE_POOL_SIZE` | `3` | Pages kept warm (`0` disables) |
+| `HEALTH_INTERVAL` | `30000` | Watchdog probe interval in ms |
+| `HEALTH_FAILS` | `3` | Failed probes before the browser is restarted |
+| `RECYCLE_AFTER` | `300` | Restart the browser after this many requests |
 
 ## API
 
 `POST /cloudflare` with `Content-Type: application/json`. The `mode` field selects the mode.
+
+Every mode accepts `timeout` (ms, max 180000) and `proxy`.
+
+### Proxy per request
+
+`proxy` can be a URL string such as `http://user:pass@host:port`, or an object `{ "server": "http://host:port", "username": "...", "password": "..." }`. The request runs in its own isolated browser context, so the proxy applies only to that request and nothing leaks between requests. Headers `X-Proxy-Server`, `X-Proxy-Username` and `X-Proxy-Password` work too.
+
+Requests without `proxy` use the warm page pool and are the fastest.
 
 ### turnstile
 
@@ -84,10 +105,15 @@ Use the returned `user_agent` for the requests you send with the cookie. `cf_cle
 | `script` | Body of an async function that runs in the page and returns a string |
 | `afterMs` | Wait after the script, up to 30000 |
 | `html` | If set, returns the first N characters of the final HTML |
+| `fullCookies` | `true` returns complete cookie objects (`name`, `value`, `domain`, `path`, `expires`, `httpOnly`, `secure`, `sameSite`). Without it values are cut to 80 characters |
 
-Response: `nav` (navigation statuses), `result`, `script_error`, `final_url`, `title`, `cookies` (values are cut to 80 characters), and `html` when requested.
+Response: `nav` (navigation statuses), `result`, `script_error`, `final_url`, `title`, `user_agent`, `cookies`, and `html` when requested.
 
 If the page navigates by itself while your script runs, the script fails with `Execution context was destroyed`. Open the page first with a trivial script, then call again.
+
+### FlareSolverr-compatible endpoint
+
+`POST /v1` accepts `{"cmd":"request.get","url":"...","maxTimeout":60000,"proxy":{...}}` and answers in the FlareSolverr shape (`solution.response`, `solution.cookies`, `solution.userAgent`, `solution.url`). Only `request.get` is supported. Tools written for FlareSolverr or Byparr can point at this server unchanged.
 
 ### Errors
 
@@ -95,8 +121,9 @@ If the page navigates by itself while your script runs, the script fails with `E
 | :--- | :--- |
 | `400` | Missing or invalid parameters |
 | `401` | Wrong `authToken` |
-| `429` | Browser limit reached |
-| `500` | Solve failed or timed out |
+| `429` | Queue full or wait for a free slot timed out |
+| `500` | Solve failed |
+| `504` | Hard deadline exceeded |
 
 ## Test
 
