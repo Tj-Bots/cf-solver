@@ -294,6 +294,13 @@ async function execute(mode: string, data: any, proxy: ParsedProxy | null): Prom
         }
     }
 
+    if (proxy && mode === 'browse' && result && !result.code && typeof result.final_url === 'string' && result.final_url.startsWith('chrome-error://')) {
+        const last = (result.nav || []).slice(-1)[0];
+        result = last && last.status === 407
+            ? { code: 502, message: 'Proxy authentication failed (407): check the proxy username and password' }
+            : { code: 502, message: 'Page failed to load through the proxy (browser error page)' };
+    }
+
     if (!result.elapsed) {
         result.elapsed = ((Date.now() - startTime) / 1000).toFixed(2) + 's';
     }
