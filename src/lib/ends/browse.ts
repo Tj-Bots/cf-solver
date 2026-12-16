@@ -48,13 +48,22 @@ async function browse(data: any, page: any): Promise<any> {
     const shape = (c: any) => full
         ? { name: c.name, value: String(c.value), domain: c.domain, path: c.path, expires: c.expires, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite }
         : { name: c.name, value: String(c.value).slice(0, 80), domain: c.domain };
+    const hosts: string[] = [];
+    for (const u of [out.final_url, ...((out.nav || []).map((n: any) => n.url))]) {
+        try { const h = new URL(u).hostname; if (h && !hosts.includes(h)) hosts.push(h); } catch (_) { }
+    }
+    const all = data.allCookies === true || data.allCookies === "true";
+    const pick = (list: any[]) => all ? list : list.filter((c: any) => {
+        const d = String(c.domain || "").replace(/^\./, "").toLowerCase();
+        return hosts.some(h => h.toLowerCase() === d || h.toLowerCase().endsWith("." + d));
+    });
     try {
         const cl = await page.createCDPSession();
         const r = await cl.send("Network.getAllCookies");
-        out.cookies = r.cookies.map(shape);
+        out.cookies = pick(r.cookies).map(shape);
         await cl.detach().catch(() => { });
     } catch (_) {
-        out.cookies = (await page.cookies()).map(shape);
+        out.cookies = pick(await page.cookies()).map(shape);
     }
     return out;
 }

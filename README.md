@@ -105,6 +105,7 @@ Use the returned `user_agent` for the requests you send with the cookie. `cf_cle
 | `script` | Body of an async function that runs in the page and returns a string |
 | `afterMs` | Wait after the script, up to 30000 |
 | `html` | If set, returns the first N characters of the final HTML |
+| `allCookies` | `true` returns every cookie in the browser, not only those of the visited hosts. Default returns only cookies for the hosts that were navigated (final URL and redirects) |
 | `fullCookies` | `true` returns complete cookie objects (`name`, `value`, `domain`, `path`, `expires`, `httpOnly`, `secure`, `sameSite`). Without it values are cut to 80 characters |
 
 Response: `nav` (navigation statuses), `result`, `script_error`, `final_url`, `title`, `user_agent`, `cookies`, and `html` when requested.
