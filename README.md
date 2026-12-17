@@ -1,10 +1,12 @@
 # cf-solver
 
-Self-hosted Cloudflare solver. One HTTP endpoint, three modes, real Chromium behind it.
+Self-hosted anti-bot solver. One HTTP endpoint, five modes, real Chromium behind it.
 
 - `turnstile` returns a Turnstile token for a site key.
 - `iuam` passes the "Just a moment..." page and returns `cf_clearance` with the matching user agent.
 - `browse` opens a page in the real browser, passes any challenge, optionally runs your JavaScript in the page, and returns the result with the cookies.
+- `recaptcha` mints a reCAPTCHA v3 token for a site key.
+- `awswaf` clears an AWS WAF JS challenge and returns the `aws-waf-token` cookie.
 
 Built on Bun, rebrowser-puppeteer and Xvfb. A small pool of pre-warmed pages keeps the first request fast, and `iuam` results are cached in memory.
 
@@ -64,8 +66,10 @@ Requests without `proxy` use the warm page pool and are the fastest.
 ### turnstile
 
 ```json
-{ "mode": "turnstile", "url": "https://example.com/page", "sitekey": "0x4AAAAAAA..." }
+{ "mode": "turnstile", "url": "https://example.com/page", "sitekey": "0x4AAAAAAA...", "action": "login", "cdata": "optional" }
 ```
+
+`action`, `cdata`: optional. Some sites bind the Turnstile solve to these; pass whatever the page's own widget config uses, or the resulting token is rejected.
 
 Response: `{ "code": 200, "token": "...", "elapsed": "9.80s" }`
 
@@ -112,6 +116,26 @@ Response: `nav` (navigation statuses), `result`, `script_error`, `final_url`, `t
 
 If the page navigates by itself while your script runs, the script fails with `Execution context was destroyed`. Open the page first with a trivial script, then call again.
 
+### recaptcha
+
+```json
+{ "mode": "recaptcha", "url": "https://example.com/page", "sitekey": "6Lc...", "action": "homepage" }
+```
+
+Navigates to `url` for real (not a synthetic host page — reCAPTCHA v3 is score-based and reads real page context). If `grecaptcha` isn't already on the page, it's injected. `action` defaults to `"verify"`.
+
+Response: `{ "code": 200, "token": "...", "elapsed": "2.71s" }`
+
+### awswaf
+
+```json
+{ "mode": "awswaf", "url": "https://example.com/protected", "timeout": 30000 }
+```
+
+Navigates to `url` and polls the cookie jar, scoped to that page's own host, for the `aws-waf-token` cookie the challenge script sets once it clears.
+
+Response: `{ "code": 200, "token": "...", "cookie": "aws-waf-token=...", "user_agent": "...", "url": "...", "elapsed": "4.20s" }`
+
 ### FlareSolverr-compatible endpoint
 
 `POST /v1` accepts `{"cmd":"request.get","url":"...","maxTimeout":60000,"proxy":{...}}` and answers in the FlareSolverr shape (`solution.response`, `solution.cookies`, `solution.userAgent`, `solution.url`). Only `request.get` is supported. Tools written for FlareSolverr or Byparr can point at this server unchanged.
@@ -126,12 +150,8 @@ If the page navigates by itself while your script runs, the script fails with `E
 | `500` | Solve failed |
 | `504` | Hard deadline exceeded |
 
-## Test
-
-```bash
-bun src/tests/test.ts
-```
-
 ## Credit
 
 Upgraded version of the original CANTARELLA Solver: https://github.com/abhinai2244/cf-bypass
+
+`recaptcha` and `awswaf` are ported from [cv3inx/turnstile-solver](https://github.com/cv3inx/turnstile-solver) (MIT).
