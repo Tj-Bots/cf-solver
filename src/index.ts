@@ -7,7 +7,7 @@ import awswaf from './lib/ends/awswaf';
 import submit from './lib/ends/submit';
 import { connect } from "./lib/browser/br";
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const num = (v: any, d: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 

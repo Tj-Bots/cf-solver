@@ -1,15 +1,23 @@
 # cf-solver
 
-Self-hosted anti-bot solver. One HTTP endpoint, five modes, real Chromium behind it.
-
-- `turnstile` returns a Turnstile token for a site key.
-- `iuam` passes the "Just a moment..." page and returns `cf_clearance` with the matching user agent.
-- `browse` opens a page in the real browser, passes any challenge, optionally runs your JavaScript in the page, and returns the result with the cookies.
-- `recaptcha` mints a reCAPTCHA v3 token for a site key.
-- `awswaf` clears an AWS WAF JS challenge and returns the `aws-waf-token` cookie.
-- `submit` builds and submits a real `<form>` on the page via `fetch()` run inside the page itself, so the request carries the page's own fingerprint and cookies.
+Self-hosted anti-bot solver. One HTTP endpoint, six modes, real Chromium behind it.
 
 Built on Bun, rebrowser-puppeteer and Xvfb. A small pool of pre-warmed pages keeps the first request fast, and `iuam` results are cached in memory.
+
+## Modes
+
+Every mode is `POST /cloudflare` with `{"mode": "...", ...}`. `POST /v1` is a separate, FlareSolverr-compatible endpoint (see below) and isn't one of these modes.
+
+| Mode | What it's for | Solves | Returns | Cached / fast again? |
+| :--- | :--- | :--- | :--- | :--- |
+| `turnstile` | Get a Turnstile token for a site key, to submit yourself | Cloudflare Turnstile widget | `token` | No — each token is single-use |
+| `iuam` | Pass the "Just a moment..." interstitial on a URL | Cloudflare's JS/"I'm Under Attack Mode" challenge | `cf_clearance` cookie + matching `user_agent` | Yes — response cached 30 min (`ttl` to change) |
+| `browse` | Open a real page, optionally run your own JS in it | Whatever challenge sits in front of the page (Cloudflare, generic JS gates) | `nav`, `result`, `final_url`, `title`, `cookies`, `html` | Indirectly — `cf_clearance` stays in the shared browser, so the same host is fast again |
+| `recaptcha` | Get a reCAPTCHA v3 token for a site key | reCAPTCHA v3 (score-based) | `token` | No — tokens are single-use and expire in minutes |
+| `awswaf` | Clear an AWS WAF JS challenge on a URL | AWS WAF Bot Control challenge | `aws-waf-token` cookie + `user_agent` | Indirectly — the cookie persists in the shared browser for that host |
+| `submit` | Submit a real `<form>` already on a solved page | Nothing by itself — it's the delivery step after a challenge above has already been solved on that page | `status`, `json`/`text` of the response, `final_url` | Indirectly — same browser, same cookies |
+
+A rough rule of thumb: `iuam`/`browse` get you *past the gate* and hand you a cookie or a page; `turnstile`/`recaptcha` get you a *token* that your own request has to carry; `awswaf` is both (a cookie you carry); `submit` is the last step when the "form" needs real browser fingerprint to be accepted, not another HTTP client.
 
 ## Run
 
