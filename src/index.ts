@@ -2,6 +2,8 @@ import express, { Request, Response } from 'express';
 import turnstile from './lib/ends/turnstile';
 import iuam from './lib/ends/iuam';
 import browse from './lib/ends/browse';
+import recaptcha from './lib/ends/recaptcha';
+import awswaf from './lib/ends/awswaf';
 import { connect } from "./lib/browser/br";
 
 const VERSION = '2.1.0';
@@ -277,8 +279,16 @@ async function execute(mode: string, data: any, proxy: ParsedProxy | null): Prom
                     return await browse(data as any, page)
                         .then(r => ({ ...r }))
                         .catch(err => ({ code: 500, message: err.message }));
+                case "recaptcha":
+                    return await recaptcha(data as any, page)
+                        .then(r => ({ code: 200, ...r }))
+                        .catch(err => ({ code: 500, message: err.message }));
+                case "awswaf":
+                    return await awswaf(data as any, page)
+                        .then(r => ({ code: 200, ...r }))
+                        .catch(err => ({ code: 500, message: err.message }));
                 default:
-                    return { code: 400, message: `Invalid mode "${mode}". Use "turnstile", "iuam" or "browse".` };
+                    return { code: 400, message: `Invalid mode "${mode}". Use "turnstile", "iuam", "browse", "recaptcha" or "awswaf".` };
             }
         })();
         result = await withDeadline(work, timeout + 15000);
@@ -317,7 +327,7 @@ app.get('/', (_req: Request, res: Response) => {
     res.json({
         status: 'running',
         version: VERSION,
-        modes: ['turnstile', 'iuam', 'browse'],
+        modes: ['turnstile', 'iuam', 'browse', 'recaptcha', 'awswaf'],
         endpoints: { solve: 'POST /cloudflare', compat: 'POST /v1', health: 'GET /health' },
     });
 });
@@ -360,8 +370,8 @@ app.post('/cloudflare', async (req: Request, res: Response): Promise<any> => {
         return res.status(400).json({ code: 400, message: 'Bad Request: missing "url" or "domain"' });
     }
 
-    if (data.mode === 'turnstile' && !data.siteKey) {
-        return res.status(400).json({ code: 400, message: 'Bad Request: missing "sitekey" for turnstile mode' });
+    if ((data.mode === 'turnstile' || data.mode === 'recaptcha') && !data.siteKey) {
+        return res.status(400).json({ code: 400, message: `Bad Request: missing "sitekey" for ${data.mode} mode` });
     }
 
     if (!tokenOk(req, req.body)) {

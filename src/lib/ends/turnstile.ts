@@ -14,13 +14,15 @@ function getApiJs(): Buffer {
 interface TurnstileData {
     domain: string;
     siteKey: string;
+    action?: string;
+    cdata?: string;
     proxy?: {
         username?: string;
         password?: string;
     };
 }
 
-async function turnstile({ domain, proxy, siteKey }: TurnstileData, page: any): Promise<string> {
+async function turnstile({ domain, proxy, siteKey, action, cdata }: TurnstileData, page: any): Promise<string> {
     if (!domain) throw new Error("Missing domain/url parameter");
     if (!siteKey) throw new Error("Missing siteKey/sitekey parameter");
 
@@ -56,7 +58,9 @@ async function turnstile({ domain, proxy, siteKey }: TurnstileData, page: any): 
 <script>
   window.onloadTurnstileCallback = function () {
     turnstile.render('.turnstile', {
-      sitekey: '${siteKey}',
+      sitekey: '${siteKey}',${action ? `
+      action: '${action}',` : ''}${cdata ? `
+      cData: '${cdata}',` : ''}
       callback: function (token) {
         window.__cfToken = token;
         var c = document.createElement('input');
