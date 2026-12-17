@@ -4,6 +4,7 @@ import iuam from './lib/ends/iuam';
 import browse from './lib/ends/browse';
 import recaptcha from './lib/ends/recaptcha';
 import awswaf from './lib/ends/awswaf';
+import submit from './lib/ends/submit';
 import { connect } from "./lib/browser/br";
 
 const VERSION = '2.1.0';
@@ -287,8 +288,12 @@ async function execute(mode: string, data: any, proxy: ParsedProxy | null): Prom
                     return await awswaf(data as any, page)
                         .then(r => ({ code: 200, ...r }))
                         .catch(err => ({ code: 500, message: err.message }));
+                case "submit":
+                    return await submit(data as any, page)
+                        .then(r => ({ code: 200, ...r }))
+                        .catch(err => ({ code: 500, message: err.message }));
                 default:
-                    return { code: 400, message: `Invalid mode "${mode}". Use "turnstile", "iuam", "browse", "recaptcha" or "awswaf".` };
+                    return { code: 400, message: `Invalid mode "${mode}". Use "turnstile", "iuam", "browse", "recaptcha", "awswaf" or "submit".` };
             }
         })();
         result = await withDeadline(work, timeout + 15000);
@@ -327,7 +332,7 @@ app.get('/', (_req: Request, res: Response) => {
     res.json({
         status: 'running',
         version: VERSION,
-        modes: ['turnstile', 'iuam', 'browse', 'recaptcha', 'awswaf'],
+        modes: ['turnstile', 'iuam', 'browse', 'recaptcha', 'awswaf', 'submit'],
         endpoints: { solve: 'POST /cloudflare', compat: 'POST /v1', health: 'GET /health' },
     });
 });

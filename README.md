@@ -7,6 +7,7 @@ Self-hosted anti-bot solver. One HTTP endpoint, five modes, real Chromium behind
 - `browse` opens a page in the real browser, passes any challenge, optionally runs your JavaScript in the page, and returns the result with the cookies.
 - `recaptcha` mints a reCAPTCHA v3 token for a site key.
 - `awswaf` clears an AWS WAF JS challenge and returns the `aws-waf-token` cookie.
+- `submit` builds and submits a real `<form>` on the page via `fetch()` run inside the page itself, so the request carries the page's own fingerprint and cookies.
 
 Built on Bun, rebrowser-puppeteer and Xvfb. A small pool of pre-warmed pages keeps the first request fast, and `iuam` results are cached in memory.
 
@@ -135,6 +136,32 @@ Response: `{ "code": 200, "token": "...", "elapsed": "2.71s" }`
 Navigates to `url` and polls the cookie jar, scoped to that page's own host, for the `aws-waf-token` cookie the challenge script sets once it clears.
 
 Response: `{ "code": 200, "token": "...", "cookie": "aws-waf-token=...", "user_agent": "...", "url": "...", "elapsed": "4.20s" }`
+
+### submit
+
+```json
+{
+  "mode": "submit",
+  "url": "https://example.com/page-with-a-form",
+  "formSelector": "form#go-link",
+  "fields": { "extra_field": "value" },
+  "waitMs": 1000,
+  "retries": 3
+}
+```
+
+Generalizes the pattern first proven on `ouo.io`: instead of extracting cookies/tokens and POSTing from an external HTTP client (which can mismatch Cloudflare's TLS/UA fingerprint), this finds the form in the page, builds `FormData` from it (your `fields` override or add to whatever the form already has), and runs `fetch()` **inside the page** so the request is indistinguishable from a real submit.
+
+| Field | Description |
+| :--- | :--- |
+| `formSelector` | CSS selector for the form, default `"form"` (first form on the page) |
+| `fields` | Values to set on top of the form's own inputs |
+| `method` | Override the form's own method |
+| `headers` | Extra headers merged into the fetch (defaults already include `X-Requested-With`) |
+| `waitMs` | Wait after page load before building/submitting, default `1000`, max `30000`. Useful when the page redirects itself shortly after loading |
+| `retries` | If the page navigates while the script runs (`Execution context was destroyed`), retry up to this many times, default `3` |
+
+Response: `{ "code": 200, "status": 200, "ok": true, "url": "...", "text": "...", "json": {...}, "final_url": "...", "title": "..." }`. If no form matches, `error` is set instead.
 
 ### FlareSolverr-compatible endpoint
 
