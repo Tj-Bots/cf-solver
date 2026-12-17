@@ -1,6 +1,6 @@
 {
   "name": "cf-solver",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Self-hosted Cloudflare IUAM & Turnstile solver with a full-browser browse mode",
   "scripts": {
     "start": "bun src/index.ts",

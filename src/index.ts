@@ -7,7 +7,7 @@ import awswaf from './lib/ends/awswaf';
 import submit from './lib/ends/submit';
 import { connect } from "./lib/browser/br";
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const num = (v: any, d: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -502,7 +502,7 @@ if (process.env.NODE_ENV !== 'development') {
         setInterval(() => { watchdog().catch(() => { }); }, HEALTH_INTERVAL);
     });
     try {
-        server.timeout = (global as any).timeOut + 30000;
+        server.timeout = Math.max((global as any).timeOut, 180000) + 30000;
     } catch { }
 }
 
