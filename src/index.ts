@@ -7,7 +7,7 @@ import awswaf from './lib/ends/awswaf';
 import submit from './lib/ends/submit';
 import { connect } from "./lib/browser/br";
 
-const VERSION = '2.2.1';
+const VERSION = '2.2.2';
 const num = (v: any, d: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -136,7 +136,15 @@ async function restartBrowser(reason: string) {
 
 async function createFreshPage() {
     const b = await initBrowser();
-    return await b.newPage();
+    const context = await b.createBrowserContext();
+    try {
+        const page = await context.newPage();
+        (page as any).__ctx = context;
+        return page;
+    } catch (err) {
+        await context.close().catch(() => { });
+        throw err;
+    }
 }
 
 let filling = false;
@@ -228,7 +236,7 @@ async function getPage(proxy: ParsedProxy | null) {
 
     fillPool().catch(() => { });
 
-    return { page, context: null as any };
+    return { page, context: (page as any).__ctx || null };
 }
 
 function normalizePayload(data: any) {
