@@ -11,8 +11,8 @@ const VERSION = '3.0.0-pob';
 
 // turnstile/iuam are now solved via `cf-solve` (proofofbots/cloudflare-challenge-solver,
 // no browser, V8-sandbox based) -- it passes real-world Managed Turnstile widgets that
-// headless-Chrome (this repo's original approach) gets flagged on (600010 generic
-// bot-behavior failure). browse/recaptcha/awswaf/submit keep using the real browser below.
+// headless-Chrome (this repo's original approach, Alex's Rust/CDP mobile solver, and
+// nodriver) all failed on. browse/recaptcha/awswaf/submit keep using the real browser below.
 const CF_SOLVE_BIN = process.env.CF_SOLVE_BIN || path.join(__dirname, '..', 'bin', 'cf-solve');
 let pobServed = 0;
 let pobFailed = 0;
@@ -478,6 +478,29 @@ app.post('/cloudflare', async (req: Request, res: Response): Promise<any> => {
         writeCache(cacheKey, result, Number(data.ttl || data.expire) || CACHE_TTL);
     }
 
+    res.status(result.code ?? 200).json(result);
+});
+
+// Convenience route for callers (e.g. x-bypass-bot) that expect a plain
+// {siteurl, sitekey} -> {token} shape instead of the wrapped /cloudflare body.
+app.post('/turnstile', async (req: Request, res: Response): Promise<any> => {
+    const body = req.body || {};
+    const data = {
+        domain: body.domain || body.url || body.siteurl,
+        siteKey: body.siteKey || body.sitekey,
+        action: body.action,
+        cdata: body.cdata,
+        timeout: body.timeout,
+        proxy: body.proxy,
+    };
+    if (!data.domain) return res.status(400).json({ code: 400, message: 'Bad Request: missing "siteurl"/"url"/"domain"' });
+    if (!data.siteKey) return res.status(400).json({ code: 400, message: 'Bad Request: missing "sitekey"' });
+    if (!tokenOk(req, body)) return res.status(401).json({ code: 401, message: 'Unauthorized' });
+
+    const proxy = parseProxy(data.proxy, req.headers);
+    if (proxy) (data as any).proxy = proxy;
+
+    const result = await execute('turnstile', data, proxy);
     res.status(result.code ?? 200).json(result);
 });
 
