@@ -7,7 +7,7 @@ import { connect } from "./lib/browser/br";
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const VERSION = '3.0.0-pob';
+const VERSION = '3.0.1-pob';
 
 // turnstile/iuam are now solved via `cf-solve` (proofofbots/cloudflare-challenge-solver,
 // no browser, V8-sandbox based) -- it passes real-world Managed Turnstile widgets that
