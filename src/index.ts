@@ -1,13 +1,81 @@
 import express, { Request, Response } from 'express';
-import turnstile from './lib/ends/turnstile';
-import iuam from './lib/ends/iuam';
 import browse from './lib/ends/browse';
 import recaptcha from './lib/ends/recaptcha';
 import awswaf from './lib/ends/awswaf';
 import submit from './lib/ends/submit';
 import { connect } from "./lib/browser/br";
+import { spawn } from "node:child_process";
+import path from "node:path";
 
-const VERSION = '2.2.2';
+const VERSION = '3.0.0-pob';
+
+// turnstile/iuam are now solved via `cf-solve` (proofofbots/cloudflare-challenge-solver,
+// no browser, V8-sandbox based) -- it passes real-world Managed Turnstile widgets that
+// headless-Chrome (this repo's original approach) gets flagged on (600010 generic
+// bot-behavior failure). browse/recaptcha/awswaf/submit keep using the real browser below.
+const CF_SOLVE_BIN = process.env.CF_SOLVE_BIN || path.join(__dirname, '..', 'bin', 'cf-solve');
+let pobServed = 0;
+let pobFailed = 0;
+
+function runCfSolve(args: string[], timeoutMs: number): Promise<any> {
+    return new Promise((resolve, reject) => {
+        const child = spawn(CF_SOLVE_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let stdout = '';
+        let stderr = '';
+        const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            reject(new Error(`cf-solve timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+        child.stdout.on('data', (d: Buffer) => { stdout += d; });
+        child.stderr.on('data', (d: Buffer) => { stderr += d; });
+        child.on('error', (err: Error) => { clearTimeout(timer); reject(err); });
+        child.on('close', (code: number) => {
+            clearTimeout(timer);
+            if (code !== 0 && !stdout.trim()) {
+                return reject(new Error(stderr.trim() || `cf-solve exited with code ${code}`));
+            }
+            try { resolve(JSON.parse(stdout)); }
+            catch { reject(new Error(`cf-solve returned non-JSON output: ${stdout.slice(0, 300)} ${stderr.slice(0, 300)}`)); }
+        });
+    });
+}
+
+function pobProxyArgs(proxy: any): string[] {
+    if (!proxy) return [];
+    const server = proxy.server || proxy.url;
+    if (!server) return [];
+    try {
+        const u = new URL(server);
+        if (proxy.username) { u.username = proxy.username; u.password = proxy.password || ''; }
+        return ['--proxy', u.toString()];
+    } catch { return []; }
+}
+
+async function solveTurnstilePOB(data: any, timeoutMs: number): Promise<string> {
+    const waitS = Math.max(1, Math.min(Math.ceil(timeoutMs / 1000), 180));
+    const args = [data.domain, '--sitekey', data.siteKey, '--turnstile', '--json', '--wait', String(waitS)];
+    if (data.action) args.push('--action', String(data.action));
+    if (data.cdata) args.push('--cdata', String(data.cdata));
+    args.push(...pobProxyArgs(data.proxy));
+    const out = await runCfSolve(args, (waitS + 10) * 1000);
+    if (!out.turnstile) throw new Error(out.verdict_text || 'No turnstile token returned');
+    return out.turnstile;
+}
+
+async function solveIuamPOB(data: any, timeoutMs: number): Promise<any> {
+    const waitS = Math.max(1, Math.min(Math.ceil(timeoutMs / 1000), 180));
+    const args = [data.domain, '--clearance', '--json', '--wait', String(waitS)];
+    args.push(...pobProxyArgs(data.proxy));
+    const out = await runCfSolve(args, (waitS + 10) * 1000);
+    const clearanceCookie = (out.cookies || []).find((c: any) => c.name === 'cf_clearance');
+    if (!out.cleared || !clearanceCookie) throw new Error(out.verdict_text || 'IUAM did not clear (no cf_clearance)');
+    const uaHeader = (out.headers || []).find((h: any) => h[0] === 'user-agent');
+    return {
+        cf_clearance: clearanceCookie.value,
+        user_agent: out.user_agent || (uaHeader ? uaHeader[1] : undefined),
+        cookies: out.cookies,
+    };
+}
 const num = (v: any, d: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -277,13 +345,13 @@ async function execute(mode: string, data: any, proxy: ParsedProxy | null): Prom
         const work = (async () => {
             switch (mode) {
                 case "turnstile":
-                    return await turnstile(data as any, page)
-                        .then(token => ({ code: 200, token }))
-                        .catch(err => ({ code: 500, message: err.message }));
+                    return await solveTurnstilePOB(data, timeout)
+                        .then(token => { pobServed++; return { code: 200, token }; })
+                        .catch(err => { pobFailed++; return { code: 500, message: err.message }; });
                 case "iuam":
-                    return await iuam(data as any, page)
-                        .then(r => ({ code: 200, ...r }))
-                        .catch(err => ({ code: 500, message: err.message }));
+                    return await solveIuamPOB(data, timeout)
+                        .then(r => { pobServed++; return { code: 200, ...r }; })
+                        .catch(err => { pobFailed++; return { code: 500, message: err.message }; });
                 case "browse":
                     return await browse(data as any, page)
                         .then(r => ({ ...r }))
