@@ -82,6 +82,8 @@ Requests without `proxy` use the warm page pool and are the fastest.
 
 Response: `{ "code": 200, "token": "...", "elapsed": "9.80s" }`
 
+Shortcut: `POST /turnstile` with `{ "siteurl": "...", "sitekey": "..." }` (also accepts `url`/`domain` and `siteKey`) does the same solve and returns just `{ "code": 200, "token": "...", "elapsed": "..." }`, for callers that expect a dedicated endpoint instead of the `/cloudflare` + `mode` wrapper.
+
 ### iuam
 
 `url` must be a full URL (the browser navigates to it), for example the exact endpoint you are going to call.
